@@ -73,7 +73,7 @@ class _SignInScreenState extends State<SignInScreen> {
         }
       } else {
         print('Username and password cannot be empty');
-        // Tambahkan pesan untuk kasus ketika username atau password kosong
+        // Tambah pesan untuk kasus username atau password kosong
       }
     } catch (e) {
       print('An error occurred: $e');
