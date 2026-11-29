@@ -162,3 +162,5 @@ var candiList = [
     isFavorite: false,
   ),
 ];
+
+// sudah selesai 
