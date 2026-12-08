@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:encrypt/encrypt.dart' as encrypt;
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -10,69 +13,164 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  // 1. Declare necessary variables
   bool isSignedIn = false;
-  String fullName = ''; // Example name
-  String userName = ""; // Example username
+  String fullName = '';
+  String userName = '';
   int favoriteCandiCount = 0;
   late Color iconColor;
 
-  //5. implementasi fungsi signIn
-  void signIn() {
-    Navigator.pushNamed(context, "/signin");
-    // setState(() {
-    //   isSignedIn = !isSignedIn;
-    //   userName = 'faiz';
-    //   fullName = 'Faiz Ganteng';
-    //   favoriteCandiCount = 3;
-    // });
-  }
+  String? _profileImagePath;
 
-  //6. implementasi fungsi signOut
-  void signOut() async {
-    SharedPreferences prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('isSignedIn', false);
+  final ImagePicker _picker = ImagePicker();
 
-    //await prefs.remove('username');
-    //await prefs.remove('name');
-
-    setState(() {
-      isSignedIn = !isSignedIn;
-      userName = '';
-      fullName = '';
-    });
-  }
-
+  // Memuat status login
   void _checkSignInStatus() async {
     SharedPreferences prefs = await SharedPreferences.getInstance();
+
+    if (!mounted) return;
+
     setState(() {
       isSignedIn = prefs.getBool("isSignedIn") ?? false;
     });
   }
 
+  // Memuat identitas pengguna
   void _identitas() async {
-
     SharedPreferences prefs = await SharedPreferences.getInstance();
-    setState(() {
-      fullName = prefs.getString("fullname") ?? "";
-      userName = prefs.getString("username") ?? "";
-    });
+
+    final savedFullName = prefs.getString("fullname") ?? "";
+    final savedUserName = prefs.getString("username") ?? "";
+
     final keyString = prefs.getString('key') ?? '';
     final ivString = prefs.getString('iv') ?? '';
+
+    if (keyString.isEmpty || ivString.isEmpty) return;
+
     final encrypt.Key key = encrypt.Key.fromBase64(keyString);
     final iv = encrypt.IV.fromBase64(ivString);
 
-    final encrypter = encrypt.Encrypter(encrypt.AES(key));
-    fullName = encrypter.decrypt64(fullName, iv: iv);
-    userName = encrypter.decrypt64(userName, iv: iv);
+    final encrypter = encrypt.Encrypter(
+      encrypt.AES(key),
+    );
+
+    final decryptedFullName =
+        encrypter.decrypt64(savedFullName, iv: iv);
+
+    final decryptedUserName =
+        encrypter.decrypt64(savedUserName, iv: iv);
+
+    if (!mounted) return;
+
+    setState(() {
+      fullName = decryptedFullName;
+      userName = decryptedUserName;
+    });
+  }
+
+  // Memuat foto profil dari SharedPreferences
+  void _loadProfileImage() async {
+    SharedPreferences prefs = await SharedPreferences.getInstance();
+
+    if (!mounted) return;
+
+    setState(() {
+      _profileImagePath = prefs.getString('profile_image_path');
+    });
+  }
+
+  // Menampilkan pilihan kamera dan galeri
+  void _showImageSourceOptions() {
+    showModalBottomSheet(
+      context: context,
+      builder: (context) {
+        return SafeArea(
+          child: Wrap(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.camera_alt),
+                title: const Text('Camera'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _pickImage(ImageSource.camera);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library),
+                title: const Text('Gallery'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _pickImage(ImageSource.gallery);
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  // Mengambil gambar dari kamera atau galeri
+  Future<void> _pickImage(ImageSource source) async {
+    try {
+      final XFile? image = await _picker.pickImage(
+        source: source,
+        imageQuality: 80,
+      );
+
+      if (image == null) return;
+
+      SharedPreferences prefs =
+          await SharedPreferences.getInstance();
+
+      await prefs.setString(
+        'profile_image_path',
+        image.path,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _profileImagePath = image.path;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal mengambil gambar: $e'),
+        ),
+      );
+    }
+  }
+
+  // Sign In
+  void signIn() {
+    Navigator.pushNamed(context, "/signin");
+  }
+
+  // Sign Out
+  void signOut() async {
+    SharedPreferences prefs =
+        await SharedPreferences.getInstance();
+
+    await prefs.setBool('isSignedIn', false);
+
+    if (!mounted) return;
+
+    setState(() {
+      isSignedIn = false;
+      userName = '';
+      fullName = '';
+    });
   }
 
   @override
   void initState() {
+    super.initState();
+
     _checkSignInStatus();
     _identitas();
-
-    super.initState();
+    _loadProfileImage();
   }
 
   @override
@@ -92,7 +190,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Align(
                   alignment: Alignment.topCenter,
                   child: Padding(
-                    padding: const EdgeInsets.only(top: 150), // 200 - 50 = 150
+                    padding: const EdgeInsets.only(top: 150),
                     child: Stack(
                       alignment: Alignment.bottomRight,
                       children: [
@@ -106,14 +204,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                           child: CircleAvatar(
                             radius: 50,
-                            backgroundImage: AssetImage(
-                              'assets/placeholder_image.png',
-                            ),
+                            backgroundImage:
+                                _profileImagePath != null
+                                    ? FileImage(
+                                        File(_profileImagePath!),
+                                      )
+                                    : const AssetImage(
+                                        'assets/placeholder_image.png',
+                                      ),
                           ),
                         ),
                         if (isSignedIn)
                           IconButton(
-                            onPressed: () {},
+                            onPressed: _showImageSourceOptions,
                             icon: Icon(
                               Icons.camera_alt,
                               color: Colors.deepPurple[50],
@@ -123,18 +226,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
                 ),
-                SizedBox(height: 20),
+                const SizedBox(height: 20),
                 Divider(color: Colors.deepPurple[100]),
-                SizedBox(height: 4),
+                const SizedBox(height: 4),
+
                 Row(
                   children: [
                     SizedBox(
-                      width: MediaQuery.of(context).size.width / 3,
+                      width:
+                          MediaQuery.of(context).size.width / 3,
                       child: Row(
                         children: [
-                          Icon(Icons.lock, color: Colors.amber),
-                          SizedBox(width: 8),
-                          Text(
+                          const Icon(
+                            Icons.lock,
+                            color: Colors.amber,
+                          ),
+                          const SizedBox(width: 8),
+                          const Text(
                             'Pengguna',
                             style: TextStyle(
                               fontSize: 18,
@@ -147,23 +255,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Expanded(
                       child: Text(
                         ': $userName',
-                        style: TextStyle(fontSize: 18),
+                        style: const TextStyle(fontSize: 18),
                       ),
                     ),
                   ],
                 ),
-                SizedBox(height: 4),
+
+                const SizedBox(height: 4),
                 Divider(color: Colors.deepPurple[100]),
-                SizedBox(height: 4),
+                const SizedBox(height: 4),
+
                 Row(
                   children: [
                     SizedBox(
-                      width: MediaQuery.of(context).size.width / 3,
+                      width:
+                          MediaQuery.of(context).size.width / 3,
                       child: Row(
                         children: [
-                          Icon(Icons.person, color: Colors.blue),
-                          SizedBox(width: 8),
-                          Text(
+                          const Icon(
+                            Icons.person,
+                            color: Colors.blue,
+                          ),
+                          const SizedBox(width: 8),
+                          const Text(
                             'Nama',
                             style: TextStyle(
                               fontSize: 18,
@@ -176,23 +290,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Expanded(
                       child: Text(
                         ': $fullName',
-                        style: TextStyle(fontSize: 18),
+                        style: const TextStyle(fontSize: 18),
                       ),
                     ),
                   ],
                 ),
-                SizedBox(height: 4),
+
+                const SizedBox(height: 4),
                 Divider(color: Colors.deepPurple[100]),
-                SizedBox(height: 4),
+                const SizedBox(height: 4),
+
                 Row(
                   children: [
                     SizedBox(
-                      width: MediaQuery.of(context).size.width / 3,
+                      width:
+                          MediaQuery.of(context).size.width / 3,
                       child: Row(
                         children: [
-                          Icon(Icons.favorite, color: Colors.red),
-                          SizedBox(width: 8),
-                          Text(
+                          const Icon(
+                            Icons.favorite,
+                            color: Colors.red,
+                          ),
+                          const SizedBox(width: 8),
+                          const Text(
                             'Favorite',
                             style: TextStyle(
                               fontSize: 18,
@@ -205,14 +325,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Expanded(
                       child: Text(
                         ': $favoriteCandiCount',
-                        style: TextStyle(fontSize: 18),
+                        style: const TextStyle(fontSize: 18),
                       ),
                     ),
                   ],
                 ),
+
                 isSignedIn
-                    ? TextButton(onPressed: signOut, child: Text('Sign Out'))
-                    : TextButton(onPressed: signIn, child: Text('Sign In')),
+                    ? TextButton(
+                        onPressed: signOut,
+                        child: const Text('Sign Out'),
+                      )
+                    : TextButton(
+                        onPressed: signIn,
+                        child: const Text('Sign In'),
+                      ),
               ],
             ),
           ),
